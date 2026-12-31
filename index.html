@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cocina Andre, modelo 3D de verificacion</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #eceef0; font-family: Arial, Helvetica, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  #ui { position: fixed; top: 10px; left: 10px; display: flex; flex-wrap: wrap; gap: 6px; z-index: 2; }
+  #ui button { font: 14px Arial, sans-serif; padding: 7px 12px; border: 1px solid #888; background: #fff; color: #222; cursor: pointer; }
+  #ui button.on { background: #333; color: #fff; border-color: #333; }
+  #info { position: fixed; left: 10px; bottom: 10px; z-index: 2; font-size: 13px; color: #333; background: rgba(255,255,255,0.85); padding: 6px 10px; border: 1px solid #bbb; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="ui">
+  <button data-view="general" class="on">Vista general</button>
+  <button data-view="pared1">Pared pileta</button>
+  <button data-view="pared2">Pared cocina</button>
+  <button data-view="planta">Planta</button>
+</div>
+<div id="info">Medidas en pulgadas. <span id="conteo"></span></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- cdnjs no publica OrbitControls para r128; se usa el mismo archivo de la version 0.128.0 -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ---------- Constantes de ambiente (pulgadas) ----------
+  const ROOM_X = 97, ROOM_Z = 91.5, WALL_H = 95;
+  const BASE_D = 24, BASE_H = 35, TOP_T = 1.25, UPPER_D = 12;
+  const TOE_H = 4, TOE_SET = 3, T = 0.75, GAP = 0.125;
+
+  // ---------- Materiales ----------
+  const std = (color, o) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.75, metalness: 0 }, o || {}));
+  const M = {
+    caja:    std(0xf5f5f3),
+    panel:   std(0xe8e7e2),
+    zocalo:  std(0xdcdbd6),
+    filler:  std(0xe1e3e5),
+    manija:  std(0x2a2a2a, { roughness: 0.4, metalness: 0.3 }),
+    mesada:  std(0xd9d7d1, { roughness: 0.5 }),
+    acero:   std(0xd3d6d9, { roughness: 0.4, metalness: 0.15 }),
+    aceroOsc:std(0xa7abaf, { roughness: 0.4, metalness: 0.15 }),
+    negro:   std(0x1d1d1f, { roughness: 0.4 }),
+    vidrio:  std(0x15191d, { roughness: 0.15, metalness: 0.2 }),
+    pared:   std(0xd7d9db, { roughness: 0.95 }),
+    gris:    std(0x6c6f72, { roughness: 0.5 })
+  };
+  const EDGE = new THREE.LineBasicMaterial({ color: 0xa9a9a4 });
+  const DIM = new THREE.LineBasicMaterial({ color: 0x3b3b3b });
+
+  // ---------- Escena ----------
+  const app = document.getElementById('app');
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  app.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xeceef0);
+
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 1, 3000);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.1;
+  controls.screenSpacePanning = true;
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xd8d2c8, 0.6));
+  const fillA = new THREE.DirectionalLight(0xffffff, 0.22); fillA.position.set(40, 90, 260); scene.add(fillA);
+  const fillB = new THREE.DirectionalLight(0xffffff, 0.22); fillB.position.set(60, 90, -170); scene.add(fillB);
+  const sun = new THREE.DirectionalLight(0xffffff, 0.32);
+  sun.position.set(150, 220, 120);
+  sun.target.position.set(ROOM_X / 2, 0, ROOM_Z / 2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 10, far: 600 });
+  sun.shadow.bias = -0.0006;
+  scene.add(sun, sun.target);
+
+  const grupoComun = new THREE.Group();
+  const grupoPared1 = new THREE.Group();
+  const grupoPared2 = new THREE.Group();
+  scene.add(grupoComun, grupoPared1, grupoPared2);
+
+  // ---------- Utilidades ----------
+  // Caja desde su esquina minima (x, y, z)
+  function box(parent, w, h, d, x, y, z, mat, edges) {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x + w / 2, y + h / 2, z + d / 2);
+    m.castShadow = true; m.receiveShadow = true;
+    parent.add(m);
+    if (edges) {
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), EDGE);
+      e.position.copy(m.position);
+      parent.add(e);
+    }
+    return m;
+  }
+
+  function cyl(parent, r, h, x, y, z, mat, rotX, rotZ) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 24), mat);
+    m.position.set(x, y, z);
+    if (rotX) m.rotation.x = rotX;
+    if (rotZ) m.rotation.z = rotZ;
+    m.castShadow = true;
+    parent.add(m);
+    return m;
+  }
+
+  function textSprite(text, opts) {
+    opts = Object.assign({ size: 1.9, color: '#222', bg: 'rgba(255,255,255,0.9)', border: '#9a9a9a' }, opts || {});
+    const px = 72, pad = 20;
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    ctx.font = 'bold ' + px + 'px Arial, Helvetica, sans-serif';
+    const tw = Math.ceil(ctx.measureText(text).width);
+    c.width = tw + pad * 2;
+    c.height = px + pad * 2;
+    ctx.font = 'bold ' + px + 'px Arial, Helvetica, sans-serif';
+    if (opts.bg) {
+      ctx.fillStyle = opts.bg; ctx.fillRect(0, 0, c.width, c.height);
+      if (opts.border) { ctx.strokeStyle = opts.border; ctx.lineWidth = 4; ctx.strokeRect(2, 2, c.width - 4, c.height - 4); }
+    }
+    ctx.fillStyle = opts.color;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, c.width / 2, c.height / 2 + 2);
+    const tex = new THREE.CanvasTexture(c);
+    tex.minFilter = THREE.LinearFilter;
+    tex.anisotropy = 4;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+    const h = opts.size * c.height / px;
+    s.scale.set(h * c.width / c.height, h, 1);
+    s.renderOrder = 10;
+    return s;
+  }
+
+  const fmt = n => String(+n.toFixed(3));
+
+  // ---------- Frentes ----------
+  // Frente en el marco local del mueble (frente mirando a +z local), zc = cara frontal de la caja
+  function frente(g, x, y, w, h, zc, tipo, ladoManija, esAlto) {
+    if (tipo === 'liso') {
+      box(g, w, h, T, x, y, zc, M.filler, true);
+      return;
+    }
+    // Shaker: bastidor perimetral + panel central hundido apenas mas oscuro
+    const r = Math.min(2.25, w * 0.16, h * 0.2);
+    box(g, w, r, T, x, y, zc, M.caja);                       // travesano inferior
+    box(g, w, r, T, x, y + h - r, zc, M.caja);               // travesano superior
+    box(g, r, h - 2 * r, T, x, y + r, zc, M.caja);           // montante izquierdo
+    box(g, r, h - 2 * r, T, x + w - r, y + r, zc, M.caja);   // montante derecho
+    box(g, w - 2 * r, h - 2 * r, T * 0.5, x + r, y + r, zc, M.panel); // panel hundido
+    const contorno = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(w, h, T)), EDGE);
+    contorno.position.set(x + w / 2, y + h / 2, zc + T / 2);
+    g.add(contorno);
+
+    if (tipo === 'fijo') return; // frente fijo de bajo pileta: sin manija
+
+    const zf = zc + T;
+    if (tipo === 'cajon') {
+      const L = Math.min(6, w * 0.5);
+      manija(g, x + w / 2, y + h / 2, zf, L, false);
+    } else { // puerta
+      const L = Math.min(5, h * 0.4);
+      const mx = ladoManija === 'izq' ? x + r / 2 + 0.6 : x + w - r / 2 - 0.6;
+      const my = esAlto ? y + 2 + L / 2 : y + h - 2 - L / 2;
+      manija(g, mx, my, zf, L, true);
+    }
+  }
+
+  function manija(g, cx, cy, zf, L, vertical) {
+    const s = 0.42, sep = 1.0;
+    if (vertical) {
+      box(g, s, L, s, cx - s / 2, cy - L / 2, zf + sep, M.manija);
+      box(g, 0.3, 0.3, sep, cx - 0.15, cy - L / 2 + 0.3, zf, M.manija);
+      box(g, 0.3, 0.3, sep, cx - 0.15, cy + L / 2 - 0.6, zf, M.manija);
+    } else {
+      box(g, L, s, s, cx - L / 2, cy - s / 2, zf + sep, M.manija);
+      box(g, 0.3, 0.3, sep, cx - L / 2 + 0.3, cy - 0.15, zf, M.manija);
+      box(g, 0.3, 0.3, sep, cx + L / 2 - 0.6, cy - 0.15, zf, M.manija);
+    }
+  }
+
+  // ---------- Muebles ----------
+  const PIEZAS = [];
+
+  // def: id, tipo ('gabinete'|'filler'), pared (1|2), x0, x1, y0, h, d, filas [{alto|null, n, tipo}], bajo, sinTapa, mesada, rotulo
+  function mueble(def) {
+    const w = def.x1 - def.x0, h = def.h, d = def.d;
+    const g = new THREE.Group();
+    if (def.pared === 1) {
+      g.position.set(def.x0, def.y0, 0);
+    } else {
+      // pared 2: frente hacia -Z, el marco local se gira 180 grados
+      g.position.set(def.x1, def.y0, ROOM_Z);
+      g.rotation.y = Math.PI;
+    }
+    const zc = d - T; // cara frontal de la caja, el frente ocupa el ultimo T
+
+    if (def.tipo === 'filler') {
+      frente(g, 0, 0, w, h, zc, 'liso');
+      box(g, w, h, zc, 0, 0, 0, M.filler);
+    } else {
+      const yb = def.bajo ? TOE_H : 0;
+      if (def.bajo) box(g, w, TOE_H, zc - TOE_SET, 0, 0, 0, M.zocalo);
+      box(g, T, h - yb, zc, 0, yb, 0, M.caja, true);           // lateral izq
+      box(g, T, h - yb, zc, w - T, yb, 0, M.caja, true);       // lateral der
+      box(g, w - 2 * T, T, zc, T, yb, 0, M.caja);              // piso
+      box(g, w - 2 * T, h - yb, T, T, yb, 0, M.caja);          // fondo
+      if (!def.sinTapa) box(g, w - 2 * T, T, zc, T, h - T, 0, M.caja); // tapa
+
+      // Frentes por filas, de arriba hacia abajo
+      const disponible = h - yb;
+      const fijos = def.filas.reduce((a, f) => a + (f.alto || 0), 0);
+      const libres = def.filas.filter(f => !f.alto).length;
+      let ytop = h;
+      def.filas.forEach(f => {
+        const fh = f.alto || (disponible - fijos) / libres;
+        const cw = w / f.n;
+        for (let i = 0; i < f.n; i++) {
+          let lado = 'der';
+          if (f.n === 2) lado = i === 0 ? 'der' : 'izq';
+          if (f.n === 1 && def.manijaIzq) lado = 'izq';
+          frente(g, i * cw + GAP / 2, ytop - fh + GAP / 2, cw - GAP, fh - GAP, zc, f.tipo, lado, !def.bajo);
+        }
+        ytop -= fh;
+      });
+      if (def.mesada) box(g, w, TOP_T, d + 1, 0, h, 0, M.mesada);
+    }
+
+    // Etiqueta flotante
+    const rot = def.rotulo || (def.id + '  ' + fmt(def.anchoRotulo || w) + ' x ' + fmt(h));
+    const s = textSprite(rot, { size: def.tipo === 'filler' ? 1.5 : 1.7 });
+    const ly = def.bajo ? TOE_H + (h - TOE_H) * 0.42 : h / 2;
+    s.position.set(w / 2, ly, d + 2.5);
+    g.add(s);
+
+    (def.pared === 1 ? grupoPared1 : grupoPared2).add(g);
+    PIEZAS.push({ id: def.id, tipo: def.tipo, pared: def.pared, rotulo: rot });
+    return g;
+  }
+
+  const filasBajo2C = [{ alto: 6.5, n: 2, tipo: 'cajon' }, { alto: null, n: 2, tipo: 'puerta' }];
+
+  // PARED 1 (pileta), bajos
+  mueble({ id: 'B1', tipo: 'gabinete', pared: 1, x0: 0,     x1: 32.25, y0: 0, h: BASE_H, d: BASE_D, bajo: true, filas: filasBajo2C });
+  mueble({ id: 'B2', tipo: 'gabinete', pared: 1, x0: 32.25, x1: 64.75, y0: 0, h: BASE_H, d: BASE_D, bajo: true, sinTapa: true,
+           filas: [{ alto: 6.5, n: 1, tipo: 'fijo' }, { alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'B3', tipo: 'gabinete', pared: 1, x0: 64.75, x1: 97,    y0: 0, h: BASE_H, d: BASE_D, bajo: true, filas: filasBajo2C });
+
+  // PARED 1, alacenas (borde superior en y = 84.25)
+  mueble({ id: 'U1', tipo: 'gabinete', pared: 1, x0: 0,    x1: 34.5, y0: 54,    h: 30.25, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U2', tipo: 'gabinete', pared: 1, x0: 34.5, x1: 63.5, y0: 63.25, h: 21,    d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U3', tipo: 'gabinete', pared: 1, x0: 63.5, x1: 97,   y0: 54,    h: 30.25, d: UPPER_D, anchoRotulo: 34,
+           filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+
+  // PARED 2 (cocina y heladera), bajos
+  mueble({ id: 'C1', tipo: 'gabinete', pared: 2, x0: 0,  x1: 16,   y0: 0, h: BASE_H, d: BASE_D, bajo: true, mesada: true,
+           filas: [{ alto: 6.5, n: 1, tipo: 'cajon' }, { alto: null, n: 1, tipo: 'puerta' }] });
+  mueble({ id: 'C2', tipo: 'gabinete', pared: 2, x0: 46, x1: 60.5, y0: 0, h: BASE_H, d: BASE_D, bajo: true, mesada: true, manijaIzq: true,
+           filas: [{ alto: 6.5, n: 1, tipo: 'cajon' }, { alto: null, n: 1, tipo: 'puerta' }] });
+
+  // PARED 2, alacenas
+  mueble({ id: 'U4', tipo: 'gabinete', pared: 2, x0: 0,    x1: 16,   y0: 54, h: 30,    d: UPPER_D, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
+  mueble({ id: 'U5', tipo: 'gabinete', pared: 2, x0: 16,   x1: 46,   y0: 54, h: 18.25, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U6', tipo: 'gabinete', pared: 2, x0: 46,   x1: 60.5, y0: 54, h: 30,    d: UPPER_D, manijaIzq: true, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
+  mueble({ id: 'U7', tipo: 'gabinete', pared: 2, x0: 60.5, x1: 93.5, y0: 72, h: 18.5,  d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'F1', tipo: 'filler',   pared: 2, x0: 93.5, x1: 97,   y0: 72, h: 18.5,  d: UPPER_D, rotulo: 'Filler 4 x 18.5' });
+
+  // ---------- Mesada pared 1 con pileta ----------
+  (function () {
+    const g = grupoPared1;
+    const y = BASE_H, prof = BASE_D + 1;
+    const cx = (32.25 + 64.75) / 2, cz = 12.5;   // pileta centrada en B2
+    const sw = 25, sd = 17;                       // hueco de la pileta (visual)
+    const xa = cx - sw / 2, xb = cx + sw / 2, za = cz - sd / 2, zb = cz + sd / 2;
+    box(g, ROOM_X, TOP_T, za, 0, y, 0, M.mesada);
+    box(g, ROOM_X, TOP_T, prof - zb, 0, y, zb, M.mesada);
+    box(g, xa, TOP_T, sd, 0, y, za, M.mesada);
+    box(g, ROOM_X - xb, TOP_T, sd, xb, y, za, M.mesada);
+
+    // Cuba de acero
+    const fondo = 9, yt = y + TOP_T, yf = yt - fondo, e = 0.12;
+    box(g, sw, e, sd, xa, yf, za, M.aceroOsc);
+    box(g, sw, fondo, e, xa, yf, za, M.acero);
+    box(g, sw, fondo, e, xa, yf, zb - e, M.acero);
+    box(g, e, fondo, sd, xa, yf, za, M.acero);
+    box(g, e, fondo, sd, xb - e, yf, za, M.acero);
+    // Ala empotrada
+    const a = 0.9;
+    box(g, sw + 2 * a, 0.1, a, xa - a, yt, za - a, M.acero);
+    box(g, sw + 2 * a, 0.1, a, xa - a, yt, zb, M.acero);
+    box(g, a, 0.1, sd, xa - a, yt, za, M.acero);
+    box(g, a, 0.1, sd, xb, yt, za, M.acero);
+    cyl(g, 1.1, 0.1, cx, yf + e + 0.05, cz, M.gris); // desague
+
+    // Canilla simple
+    const fz = za - 1.9;
+    cyl(g, 0.9, 0.6, cx, yt + 0.3, fz, M.acero);
+    cyl(g, 0.45, 11, cx, yt + 0.6 + 5.5, fz, M.acero);
+    cyl(g, 0.42, 7, cx, yt + 11.6, fz + 3.5, M.acero, Math.PI / 2);
+    cyl(g, 0.42, 2, cx, yt + 10.8, fz + 7, M.acero);
+    box(g, 0.35, 0.35, 3, cx + 0.5, yt + 8, fz - 0.2, M.acero); // palanca
+  })();
+
+  // ---------- Cocina (artefacto) ----------
+  (function () {
+    const g = grupoPared2;
+    const x0 = 16.12, w = 30 - 0.24, z0 = 61.5, d = 30, h = 36.5;
+    box(g, w, h - 0.4, d, x0, 0, z0, M.acero);
+    box(g, w, 0.4, d, x0, h - 0.4, z0, M.negro);               // cubierta
+    // hornallas
+    [[0.27, 0.3], [0.73, 0.3], [0.27, 0.7], [0.73, 0.7]].forEach(p => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(3, 0.35, 10, 32), M.gris);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.set(x0 + w * p[0], h + 0.15, z0 + d * p[1]);
+      g.add(ring);
+      cyl(g, 1.4, 0.3, x0 + w * p[0], h + 0.1, z0 + d * p[1], M.gris);
+    });
+    // panel de comandos y perillas al frente
+    box(g, w, 4, 0.3, x0, h - 4.6, z0 - 0.3, M.aceroOsc);
+    for (let i = 0; i < 5; i++) cyl(g, 0.8, 0.9, x0 + 4 + i * (w - 8) / 4, h - 2.6, z0 - 0.75, M.negro, Math.PI / 2);
+    // puerta de horno
+    const py = 4.5, ph = 25;
+    box(g, w - 1, ph, 1, x0 + 0.5, py, z0 - 1, M.acero, true);
+    box(g, w - 8, ph - 11, 0.1, x0 + 4, py + 5, z0 - 1.08, M.vidrio);
+    box(g, w - 6, 0.7, 0.7, x0 + 3, py + ph - 2.5, z0 - 2.6, M.aceroOsc);
+    box(g, 0.5, 0.5, 1.6, x0 + 4, py + ph - 2.4, z0 - 2.1, M.aceroOsc);
+    box(g, 0.5, 0.5, 1.6, x0 + w - 4.5, py + ph - 2.4, z0 - 2.1, M.aceroOsc);
+    box(g, w - 1, 3.5, 0.6, x0 + 0.5, 0.5, z0 - 0.6, M.aceroOsc, true); // cajon inferior
+  })();
+
+  // ---------- Microondas colgado (y 38 a 53, z 75.5 a 91.5) ----------
+  (function () {
+    const g = grupoPared2;
+    const x0 = 16.25, w = 29.5, y0 = 38, h = 15, z0 = 75.5, d = 16;
+    box(g, w, h, d, x0, y0, z0, M.negro);
+    box(g, w * 0.7, h - 1.6, 0.15, x0 + w * 0.3 - 0.8, y0 + 0.8, z0 - 0.15, M.vidrio);
+    box(g, w * 0.25, h - 1.6, 0.15, x0 + 0.8, y0 + 0.8, z0 - 0.15, M.gris);
+    box(g, 0.5, h - 4, 0.8, x0 + w * 0.3 + 0.1, y0 + 2, z0 - 0.95, M.aceroOsc);
+  })();
+
+  // ---------- Heladera (ancho visual 35, prof 34.5, alto 70) ----------
+  (function () {
+    const g = grupoPared2;
+    const cx = (60.5 + 97) / 2, w = 35, x0 = cx - w / 2, z0 = 57, d = 34.5, h = 70, pt = 2;
+    box(g, w, h, d - pt, x0, 0, z0 + pt, M.acero, true);
+    const dw = (w - 0.25) / 2;
+    box(g, dw, h - 0.5, pt, x0, 0.25, z0, M.acero, true);
+    box(g, dw, h - 0.5, pt, x0 + dw + 0.25, 0.25, z0, M.acero, true);
+    // manijas verticales junto a la division
+    [x0 + dw - 1.6, x0 + dw + 0.25 + 1.1].forEach(mx => {
+      box(g, 0.6, 30, 0.6, mx, 22, z0 - 1.8, M.aceroOsc);
+      box(g, 0.4, 0.4, 1.3, mx + 0.1, 23, z0 - 1.3, M.aceroOsc);
+      box(g, 0.4, 0.4, 1.3, mx + 0.1, 50.6, z0 - 1.3, M.aceroOsc);
+    });
+  })();
+
+  // ---------- Paredes y piso ----------
+  box(grupoPared1, ROOM_X, WALL_H, 2, 0, 0, -2, M.pared);
+  box(grupoPared2, ROOM_X, WALL_H, 2, 0, 0, ROOM_Z, M.pared);
+
+  (function () {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 1024;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#e6d8bd'; ctx.fillRect(0, 0, 1024, 1024);
+    const tablas = 12, ancho = 1024 / tablas;
+    for (let i = 0; i < tablas; i++) {
+      const tono = 222 + ((i * 37) % 13) - 6;
+      ctx.fillStyle = 'rgb(' + (tono + 8) + ',' + (tono - 6) + ',' + (tono - 36) + ')';
+      ctx.fillRect(i * ancho, 0, ancho, 1024);
+      ctx.fillStyle = 'rgba(120,100,70,0.35)';
+      ctx.fillRect(i * ancho, 0, 2, 1024);
+      const corte = ((i * 389) % 900) + 60;
+      ctx.fillRect(i * ancho, corte, ancho, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    const piso = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_X, ROOM_Z), std(0xd2d2d2, { map: tex, roughness: 0.9 }));
+    piso.rotation.x = -Math.PI / 2;
+    piso.position.set(ROOM_X / 2, 0, ROOM_Z / 2);
+    piso.receiveShadow = true;
+    grupoComun.add(piso);
+  })();
+
+  // ---------- Cotas ----------
+  // Linea de cota sobre X. orient 'v' = flotando frente a la pared (topes verticales); 'h' = a nivel piso (topes en Z)
+  function cota(parent, xa, xb, y, z, texto, orient) {
+    const pts = [new THREE.Vector3(xa, y, z), new THREE.Vector3(xb, y, z)];
+    const t = 1.4;
+    [xa, xb].forEach(x => {
+      if (orient === 'v') pts.push(new THREE.Vector3(x, y - t, z), new THREE.Vector3(x, y + t, z));
+      else pts.push(new THREE.Vector3(x, y, z - t), new THREE.Vector3(x, y, z + t), new THREE.Vector3(x, y, z), new THREE.Vector3(x, y + t * 1.5, z));
+    });
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    geo.setIndex(orient === 'v' ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    parent.add(new THREE.LineSegments(geo, DIM));
+    const s = textSprite(texto, { size: 2.2, color: '#2e2e2e', bg: 'rgba(255,255,255,0.8)', border: null });
+    s.position.set((xa + xb) / 2, y + 2.1, z);
+    parent.add(s);
+  }
+
+  cota(grupoPared1, 0, ROOM_X, 88.5, UPPER_D + 1, '97', 'v');
+  cota(grupoPared2, 0, ROOM_X, 93, ROOM_Z - UPPER_D - 1, '97', 'v');
+  cota(grupoPared2, 16, 46, 0.3, 54, '30 cocina', 'h');
+  cota(grupoPared2, 60.5, 97, 0.3, 54, '37 vano heladera', 'h');
+
+  // ---------- Conteo de piezas ----------
+  const nGab = PIEZAS.filter(p => p.tipo === 'gabinete').length;
+  const nFil = PIEZAS.filter(p => p.tipo === 'filler').length;
+  window.PIEZAS = PIEZAS;
+  window.CONTEO = { gabinetes: nGab, fillers: nFil, total: nGab + nFil };
+  document.getElementById('conteo').textContent =
+    'Piezas: ' + nGab + ' gabinetes + ' + nFil + ' filler = ' + (nGab + nFil) + '.';
+
+  // ---------- Vistas ----------
+  const VISTAS = {
+    general: { pos: [-150, 130, 12], tgt: [ROOM_X / 2, 32, ROOM_Z / 2], p1: true,  p2: true },
+    pared1:  { pos: [ROOM_X / 2, 50, 175],  tgt: [ROOM_X / 2, 47, 0],     p1: true,  p2: false },
+    pared2:  { pos: [ROOM_X / 2, 50, ROOM_Z - 175], tgt: [ROOM_X / 2, 47, ROOM_Z], p1: false, p2: true },
+    planta:  { pos: [ROOM_X / 2, 270, ROOM_Z / 2 + 0.01], tgt: [ROOM_X / 2, 0, ROOM_Z / 2], p1: true, p2: true }
+  };
+
+  let anim = null;
+  function irA(nombre, instantaneo) {
+    const v = VISTAS[nombre];
+    grupoPared1.visible = v.p1;
+    grupoPared2.visible = v.p2;
+    document.querySelectorAll('#ui button').forEach(b => b.classList.toggle('on', b.dataset.view === nombre));
+    const p1 = new THREE.Vector3().fromArray(v.pos), t1 = new THREE.Vector3().fromArray(v.tgt);
+    if (instantaneo) { camera.position.copy(p1); controls.target.copy(t1); controls.update(); return; }
+    anim = { p0: camera.position.clone(), t0: controls.target.clone(), p1, t1, ini: performance.now(), dur: 650 };
+  }
+  window.irA = irA;
+
+  document.querySelectorAll('#ui button').forEach(b => b.addEventListener('click', () => irA(b.dataset.view)));
+  irA('general', true);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  function loop(now) {
+    if (anim) {
+      let k = Math.min(1, (now - anim.ini) / anim.dur);
+      k = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      camera.position.lerpVectors(anim.p0, anim.p1, k);
+      controls.target.lerpVectors(anim.t0, anim.t1, k);
+      if (k >= 1) anim = null;
+    }
+    controls.update();
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
