@@ -241,7 +241,7 @@
     const rot = def.rotulo || (def.id + '  ' + fmt(def.anchoRotulo || w) + ' x ' + fmt(h));
     const s = textSprite(rot, { size: def.tipo === 'filler' ? 1.5 : 1.7 });
     const ly = def.bajo ? TOE_H + (h - TOE_H) * 0.42 : h / 2;
-    s.position.set(w / 2, ly, d + 2.5);
+    s.position.set(w / 2, ly, (def.rotuloD || d) + 2.5);
     g.add(s);
 
     (def.pared === 1 ? grupoPared1 : grupoPared2).add(g);
@@ -257,10 +257,10 @@
            filas: [{ alto: 6.5, n: 1, tipo: 'fijo' }, { alto: null, n: 2, tipo: 'puerta' }] });
   mueble({ id: 'B3', tipo: 'gabinete', pared: 1, x0: 64.75, x1: 97,    y0: 0, h: BASE_H, d: BASE_D, bajo: true, filas: filasBajo2C });
 
-  // PARED 1, alacenas (borde superior en y = 90)
-  mueble({ id: 'U1', tipo: 'gabinete', pared: 1, x0: 0,    x1: 34.5, y0: 54,    h: 36, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
-  mueble({ id: 'U2', tipo: 'gabinete', pared: 1, x0: 34.5, x1: 63.5, y0: 69,    h: 21,    d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
-  mueble({ id: 'U3', tipo: 'gabinete', pared: 1, x0: 63.5, x1: 97,   y0: 54,    h: 36,    d: UPPER_D, anchoRotulo: 34,
+  // PARED 1, alacenas (borde superior en y = 84.25)
+  mueble({ id: 'U1', tipo: 'gabinete', pared: 1, x0: 0,    x1: 34.5, y0: 54,    h: 30.25, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U2', tipo: 'gabinete', pared: 1, x0: 34.5, x1: 63.5, y0: 63.25, h: 21,    d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U3', tipo: 'gabinete', pared: 1, x0: 63.5, x1: 97,   y0: 54,    h: 30.25, d: UPPER_D, anchoRotulo: 34,
            filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
 
   // PARED 2 (cocina y heladera), bajos
@@ -269,12 +269,12 @@
   mueble({ id: 'C2', tipo: 'gabinete', pared: 2, x0: 46, x1: 60.5, y0: 0, h: BASE_H, d: BASE_D, bajo: true, mesada: true, manijaIzq: true,
            filas: [{ alto: 6.5, n: 1, tipo: 'cajon' }, { alto: null, n: 1, tipo: 'puerta' }] });
 
-  // PARED 2, alacenas
-  mueble({ id: 'U4', tipo: 'gabinete', pared: 2, x0: 0,    x1: 16,   y0: 54, h: 36,    d: UPPER_D, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
-  mueble({ id: 'U5', tipo: 'gabinete', pared: 2, x0: 16,   x1: 46,   y0: 71.75, h: 18.25, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
-  mueble({ id: 'U6', tipo: 'gabinete', pared: 2, x0: 46,   x1: 60.5, y0: 54, h: 36,    d: UPPER_D, manijaIzq: true, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
-  mueble({ id: 'U7', tipo: 'gabinete', pared: 2, x0: 60.5, x1: 93.5, y0: 71, h: 18.5,  d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
-  mueble({ id: 'F1', tipo: 'filler',   pared: 2, x0: 93.5, x1: 97,   y0: 71, h: 18.5,  d: UPPER_D, rotulo: 'Filler 4 x 18.5' });
+  // PARED 2, alacenas (borde superior en y = 84; U7 y filler con base a 72)
+  mueble({ id: 'U4', tipo: 'gabinete', pared: 2, x0: 0,    x1: 16,   y0: 54, h: 30,    d: UPPER_D, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
+  mueble({ id: 'U5', tipo: 'gabinete', pared: 2, x0: 16,   x1: 46,   y0: 65.75, h: 18.25, d: UPPER_D, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'U6', tipo: 'gabinete', pared: 2, x0: 46,   x1: 60.5, y0: 54, h: 30,    d: UPPER_D, manijaIzq: true, filas: [{ alto: null, n: 1, tipo: 'puerta' }] });
+  mueble({ id: 'U7', tipo: 'gabinete', pared: 2, x0: 60.5, x1: 93.5, y0: 72, h: 12,    d: 24, filas: [{ alto: null, n: 2, tipo: 'puerta' }] });
+  mueble({ id: 'F1', tipo: 'filler',   pared: 2, x0: 93.5, x1: 97,   y0: 72, h: 12,    d: UPPER_D, rotulo: 'Filler 4 x 12', rotuloD: 24 }); // rotulo delante del U7 de 24 de fondo
 
   // ---------- Mesada pared 1 con pileta ----------
   (function () {
@@ -339,10 +339,10 @@
     box(g, w - 1, 3.5, 0.6, x0 + 0.5, 0.5, z0 - 0.6, M.aceroOsc, true); // cajon inferior
   })();
 
-  // ---------- Microondas colgado bajo U5 (x 16 a 46, y 54.75 a 71.75, z 76 a 91.5) ----------
+  // ---------- Microondas colgado bajo U5 (x 16 a 46, y 54 a 65.75, z 76 a 91.5) ----------
   (function () {
     const g = grupoPared2;
-    const x0 = 16, w = 30, y0 = 54.75, h = 17, z0 = 76, d = 15.5;
+    const x0 = 16, w = 30, y0 = 54, h = 11.75, z0 = 76, d = 15.5;
     box(g, w, h, d, x0, y0, z0, M.negro);
     box(g, w * 0.7, h - 1.6, 0.15, x0 + w * 0.3 - 0.8, y0 + 0.8, z0 - 0.15, M.vidrio);
     box(g, w * 0.25, h - 1.6, 0.15, x0 + 0.8, y0 + 0.8, z0 - 0.15, M.gris);
